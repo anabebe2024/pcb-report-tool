@@ -1,0 +1,34 @@
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+.venv/
+venv/
+
+# Build artifacts and release evidence
+*.exe
+*.zip
+*.spec
+/build/
+/dist/
+/PCB_Report_Tool_Offline_*/
+/PCB_Report_Tool_*.json
+/正式发布_*/
+/构建检查归档/
+/docs/
+
+# Private reports, managed libraries and extracted data
+/数据处理工具/
+/源数据*/
+/提取结果*/
+/PCB切片样本图/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+
+# Local credentials
+.env
+.env.*
+!.env.example
