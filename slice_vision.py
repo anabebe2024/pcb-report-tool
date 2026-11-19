@@ -37,8 +37,8 @@ def parse_name(path):
     m=re.fullmatch(r'(.+)-(LS-L(\d+)|Via)-([A-Za-z]+)(\d+)',name,re.I)
     if not m:raise ValueError('文件名须以 -LS-L层数-组字母序号 或 -Via-组字母序号 结尾')
     if m[3] and int(m[3])<1:raise ValueError('预期金属层数必须大于零')
-    key=re.search(r'GC\d{6}-\d+',m[1],re.I)
-    return {'pcb_code':m[1],'pcb_key':key[0].upper() if key else '',
+    from excel_dataset_builder import extract_sn_code
+    return {'pcb_code':m[1],'pcb_key':extract_sn_code(m[1]),
             'kind':'image_stack' if m[3] else 'image_via','expected_layers':int(m[3]) if m[3] else None,
             'letter':m[4].upper(),'sequence':int(m[5])}
 

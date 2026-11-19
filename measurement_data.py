@@ -52,6 +52,30 @@ def extract_measurements(path: Path, source_key: str) -> dict[str, list[dict]]:
             def text_at(row: int) -> str:
                 return " ".join(rows.get(row, {}).values())
 
+            # A shipping-report aggregate is traceable data, not an invented sampling point.
+            for r, values in rows.items():
+                label_col = next((c for c, text in values.items() if re.sub(r'\s+', '', text) == '孔壁铜厚'), None)
+                if label_col is None:
+                    continue
+                col = next((c for c, text in sorted(values.items()) if c > label_col and re.fullmatch(r'\d+(?:\.\d+)?(?:[eE][+-]?\d+)?', text)), None)
+                if col is None:
+                    continue
+                from measurement_units import normalize
+                unit = next((normalize(text) for c, text in sorted(values.items()) if c > col and normalize(text)), '')
+                table_id = stable_id(source_key, sheet, 'hole_summary', r)
+                key = f'c{col}'
+                info = dict(cells[(r, col)])
+                info['diagnostic'] = 'unknown_unit' if not unit else ''
+                item = dict(item_id=stable_id(table_id, info['cell']), point='报告汇总', is_summary=True,
+                            unit=unit, requirement='', status='', remark='报告汇总值，不作为逐测点统计样本',
+                            values={key: info}, source_file=str(path), source_relative=source_key,
+                            sheet=sheet, source_row=r, raw_cells={column_name(c): dict(cells[(r,c)]) for c in values})
+                output['hole_copper_tables'].append(dict(table_id=table_id, kind='hole',
+                    title='孔壁铜厚（报告汇总）', source_file=str(path), source_relative=source_key,
+                    sheet=sheet, start_cell=f'{column_name(label_col)}{r}', merged_cells=[], rows=[item],
+                    columns=[dict(key=key, label='报告汇总值', hole_type='报告汇总',
+                                  measurement_column='汇总', excel_column=column_name(col))]))
+
             sections = []
             for r in sorted(rows):
                 text = text_at(r).strip()

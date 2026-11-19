@@ -198,6 +198,7 @@ class LegacyPcbReportApp(tk.Tk):
                         remark=str(item.get("remark") or ""),
                         item_id=str(item.get("item_id") or ""),
                         source_id=str(item.get("source_id") or ""),
+                        **{key:item[key] for key in ('sheet','source_cell','source_row','requirement_cell','formula','raw_value','diagnostic') if key in item},
                     ))
             excel_dataset_builder.apply_metal_position_and_ounce(normalized, thresholds)
             row["stackup_table"] = [excel_dataset_builder.asdict(item) for item in normalized]

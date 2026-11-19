@@ -13,7 +13,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
-from measurement_data import extract_measurements, SCHEMA_VERSION
+from measurement_data import extract_measurements, SCHEMA_VERSION, column_name as excel_column
+from measurement_units import normalize as normalize_length_unit
 
 DEFAULT_SOURCE = Path(r"E:\AI_TaskAndDemo\PCB数据整理\源数据2")
 DEFAULT_OUTPUT = Path(r"E:\AI_TaskAndDemo\PCB数据整理\数据处理工具")
@@ -43,6 +44,7 @@ NS = {
 
 TYPE_WORDS = ["半岛老化板", "评估板", "测试板", "试验板", "验证板", "老化板", "转接板", "载板", "母板", "子板"]
 BANDAO_TYPE_MARKERS = ["半岛老化板", "半岛", "BIB"]
+SN_PATTERN = r'(?<![A-Z0-9])GC((?!0000)[0-9]{4}(?:0[1-9]|1[0-2]))-((?:[A-Z]{1,4})?[0-9]+)(?![A-Z0-9])'
 
 
 @dataclass
@@ -63,6 +65,13 @@ class StackupRow:
     remark: str = ""
     item_id: str = ""
     source_id: str = ""
+    sheet: str = ""
+    source_cell: str = ""
+    source_row: int = 0
+    requirement_cell: str = ""
+    formula: str = ""
+    raw_value: str | None = None
+    diagnostic: str = ""
 
 
 @dataclass
@@ -192,6 +201,7 @@ def extract_key_values(rows_by_sheet: list[tuple[str, list[list[str]]]]) -> dict
     labels = {
         "客户型号": "pcb_code",
         "顾客型号": "pcb_code",
+        "板名": "pcb_code",
         "生产型号": "production_model",
         "工程型号": "production_model",
         "生产批号": "production_batch",
@@ -248,24 +258,27 @@ def extract_manufacturer(rows_by_sheet: list[tuple[str, list[list[str]]]]) -> st
     return sorted(filtered, key=lambda item: (0 if ("公司" in item or "实验室" in item or "研究所" in item) else 1, -len(item)))[0]
 
 
+def sn_candidates(source):
+    import unicodedata
+    text = ''.join('-' if unicodedata.category(char) == 'Pd' or char == '\u2212' else char
+                   for char in str(source or '')).upper()
+    text = re.sub(r'GC\s*(\d{6})\s*-\s*', r'GC\1-', text)
+    return {'GC'+month+'-'+number for month,number in re.findall(SN_PATTERN, text)}
+
+
 def extract_sn_code(pcb_code: str, *sources) -> str:
     """Extract GCYYYYMM-sequence, preferring one valid PCB report identifier."""
-    def candidates(source):
-        import unicodedata
-        text = ''.join('-' if unicodedata.category(char) == 'Pd' or char == '\u2212' else char
-                       for char in str(source or '')).upper()
-        return {"GC" + match.group(1) + '-' + match.group(2) for match in re.finditer(
-            r"(?<![A-Z0-9])GC((?!0000)[0-9]{4}(?:0[1-9]|1[0-2]))-([0-9]+)(?![A-Z0-9])", text)}
-
-    primary = candidates(pcb_code)
+    primary = sn_candidates(pcb_code)
     if primary:
         return next(iter(primary)) if len(primary) == 1 else ""
-    fallback = set().union(*(candidates(source) for source in sources))
+    fallback = set().union(*(sn_candidates(source) for source in sources))
     return next(iter(fallback)) if len(fallback) == 1 else ""
 
 
 def extract_project_name(pcb_code: str, production_model: str) -> str:
-    matches = [m.group(1) for m in re.finditer(r"([A-Z]{2,}\d{2,}[A-Z0-9]*)", pcb_code or "")]
+    sn = extract_sn_code(pcb_code)
+    project_text = (pcb_code or '').upper().replace(sn, '', 1) if sn else pcb_code or ''
+    matches = [m.group(1) for m in re.finditer(r"([A-Z]{2,}\d{2,}[A-Z0-9]*)", project_text)]
     matches = [value for value in matches if not re.fullmatch(r"(?:GC|6C)?\d{6}", value)]
     matches = [value for value in matches if not re.fullmatch(r"(?:BGA|CBGA|FBGA|LFBGA|QFN|QFP|CQFP|TQFP|LQFP|DIP|SOP|SSOP|TSSOP|CSOP|LCC|PLCC|PGA|SOT)\d+[A-Z0-9]*", value)]
     if matches:
@@ -416,7 +429,13 @@ def apply_metal_position_and_ounce(rows: list[StackupRow], thresholds: Any = Non
         for idx in metal_indexes
         if rows[idx].row_label.strip().lower() in {"top", "bom", "bottom"}
     }
-    outer_indexes = explicit_outer or ({metal_indexes[0], metal_indexes[-1]} if metal_indexes else set())
+    numeric = {idx:int(match[1]) for idx in metal_indexes
+               if (match:=re.fullmatch(r'L(\d+)', rows[idx].row_label.strip(), re.I))}
+    if not explicit_outer and numeric and len(numeric) == len(metal_indexes):
+        edges = {min(numeric.values()), max(numeric.values())}
+        outer_indexes = {idx for idx, number in numeric.items() if number in edges}
+    else:
+        outer_indexes = explicit_outer or ({metal_indexes[0], metal_indexes[-1]} if metal_indexes else set())
     for idx in metal_indexes:
         rows[idx].metal_position = "外层" if idx in outer_indexes else "内层"
         rows[idx].ounce_category = ounce_category(rows[idx].measured, rows[idx].layer_type, thresholds, rows[idx].metal_position, rows[idx].unit)
@@ -448,6 +467,10 @@ def stackup_preview(rows: list[StackupRow]) -> str:
 
 
 def extract_stackup(rows_by_sheet: list[tuple[str, list[list[str]]]]) -> list[StackupRow]:
+    from report_stack_parser import parse_stack
+    structured = parse_stack(rows_by_sheet)
+    if structured:
+        return structured
     result: list[StackupRow] = []
     for sheet_name, rows in rows_by_sheet:
         if "切片" not in sheet_name and not any("铜厚及介质层厚度测量" in " ".join(row) for row in rows):
@@ -556,11 +579,28 @@ def read_report_dates(path):
 def read_workbook(path: Path) -> tuple[dict[str, str], list[StackupRow], str]:
     with zipfile.ZipFile(path) as zf:
         shared = read_shared_strings(zf)
-        rows_by_sheet = [(name, read_sheet_rows(zf, target, shared)) for name, target in read_sheet_map(zf)]
+        sheets = read_sheet_map(zf)
+        rows_by_sheet = [(name, read_sheet_rows(zf, target, shared, max_rows=1_048_576)) for name, target in sheets]
+        stackup = extract_stackup(rows_by_sheet)
+        for name, target in sheets:
+            located = {item.source_cell: item for item in stackup if item.sheet == name and item.source_cell}
+            if not located:
+                continue
+            root = ET.fromstring(zf.read(target))
+            for cell in root.findall('.//a:sheetData/a:row/a:c', NS):
+                item = located.get(cell.attrib.get('r'))
+                if item is None:
+                    continue
+                formula, cached = cell.find('a:f', NS), cell.find('a:v', NS)
+                item.formula = formula.text or '' if formula is not None else ''
+                item.raw_value = cached.text if cached is not None else None
+                if cell.attrib.get('t') == 'e':
+                    item.measured = ''; item.diagnostic = 'excel_error'
+                elif formula is not None and cached is None:
+                    item.measured = ''; item.diagnostic = 'formula_without_cache'
     values = extract_key_values(rows_by_sheet)
     values["manufacturer"] = extract_manufacturer(rows_by_sheet)
     values.update(extract_report_dates(rows_by_sheet))
-    stackup = extract_stackup(rows_by_sheet)
     resin_category = detect_resin_plug(rows_by_sheet)
     return values, stackup, resin_category
 
@@ -637,6 +677,10 @@ def build_rows(source: Path, thresholds: list[dict[str, Any]] | None = None) -> 
         date_yyyymm = extract_date_yyyymm(pcb_code, production_batch)
         layer_count_text = values.get("layer_count", "")
         layer_count = derive_layer_count(layer_count_text, production_model)
+        if any(item.source_cell for item in group['stackup']):
+            from report_stack_parser import layer_evidence
+            layer_count, findings, _ = layer_evidence(group['stackup'], layer_count)
+            group['warnings'].extend(findings)
         layer_category = f"{layer_count}层板" if layer_count and layer_count >= 2 else ""
         stackup = group["stackup"]
         apply_metal_position_and_ounce(stackup, thresholds)

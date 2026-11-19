@@ -22,7 +22,7 @@ from sn_library import SNLibraryMixin, sn_values
 
 VERSION = 5
 VIEW_CACHE_VERSION = 3
-APP_VERSION = 'v15.8.6'
+APP_VERSION = 'v15.8.7'
 REGISTRY = {}
 LEGACY_NAMES = {"pcb_report_dataset.json":"dataset", "pcb_report_user_overrides.json":"overrides",
                 "pcb_ounce_thresholds.json":"ounce", "pcb_view_settings.json":"view"}
@@ -525,6 +525,14 @@ class LibraryStore(SNLibraryMixin):
         identity=builder.group_key(values,path)
         rid=rid or hashlib.sha1(identity.encode('utf-8',errors='ignore')).hexdigest()[:12]
         count=builder.derive_layer_count(values.get('layer_count',''),values.get('production_model',''))
+        from report_stack_parser import layer_evidence
+        # New source-backed tables carry numeric global layer labels; legacy top/bom tables retain their rules.
+        if any(item.source_cell for item in stack):
+            count,stack_warnings,count_basis=layer_evidence(stack,count)
+        else:
+            stack_warnings=[];count_basis='报告原有层数规则'
+        if not stack:
+            stack_warnings.append('未发现逐层铜厚/介质实测表；不从金相汇总值推定各层厚度')
         row={'row_id':rid,'pcb_code':values.get('pcb_code',''),'pcb_code_raw':values.get('pcb_code',''),
              'project_name':builder.extract_project_name(values.get('pcb_code',''),values.get('production_model','')),
              'pcb_type':builder.extract_board_type(values.get('pcb_code','')),
@@ -535,7 +543,8 @@ class LibraryStore(SNLibraryMixin):
              'manufacturer':values.get('manufacturer',''),'resin_plug_category':resin,
              'report_issue_date':values.get('report_issue_date',''),'report_reference_date':values.get('report_reference_date',''),
              'report_date_note':values.get('report_date_note',''),'report_date_evidence':values.get('report_date_evidence',[]),
-             'stackup_table':[builder.asdict(i) for i in stack], 'warnings':[], 'needs_review':False}
+             'stackup_table':[builder.asdict(i) for i in stack], 'warnings':stack_warnings, 'needs_review':bool(stack_warnings),
+             'layer_count_basis':count_basis}
         source=self.source(sid)
         row['sn_sources']=[str(value) for value in values.values() if value]
         row['sn_code']=self._sn_code(row,rid,[source['name'] if source else path.name])

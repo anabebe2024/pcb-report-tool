@@ -8,17 +8,14 @@ import uuid
 
 
 def sn_values(*values):
-    found=set()
-    for value in values:
-        for month,number in re.findall(r'GC\s*(\d{6})\s*-\s*(\d+)',str(value or ''),re.I):
-            if 1<=int(month[-2:])<=12:found.add('GC'+month+'-'+number)
-    return sorted(found)
+    from excel_dataset_builder import sn_candidates
+    return sorted(set().union(*(sn_candidates(value) for value in values)))
 
 
 def normalize_sn(value):
     text=str(value or '').strip().upper()
     found=sn_values(text)
-    if len(found)!=1 or not re.fullmatch(r'GC\d{6}-\d+',text):raise ValueError('SN格式应为GC年月-编号，例如GC202508-2690')
+    if len(found)!=1 or found[0]!=text:raise ValueError('SN格式应为GC年月-编号，例如GC202508-2690或GC202609-CP0033')
     return found[0]
 
 
