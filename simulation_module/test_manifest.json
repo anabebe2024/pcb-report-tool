@@ -1,0 +1,28 @@
+{
+  "modules": [
+    "test_simulation_circuit",
+    "test_simulation_conversion",
+    "test_simulation_dcir_integration",
+    "test_simulation_electrical",
+    "test_simulation_environment",
+    "test_simulation_frontend",
+    "test_simulation_guidance",
+    "test_simulation_io",
+    "test_simulation_launcher",
+    "test_simulation_materials",
+    "test_simulation_model",
+    "test_simulation_native",
+    "test_simulation_network_classification",
+    "test_simulation_odb",
+    "test_simulation_pi_preview",
+    "test_simulation_pi_ui",
+    "test_simulation_postprocess",
+    "test_simulation_postprocess_preview",
+    "test_simulation_postprocess_run",
+    "test_simulation_runtime",
+    "test_simulation_server",
+    "test_simulation_setup",
+    "test_simulation_siwave",
+    "test_simulation_exchange"
+  ]
+}
